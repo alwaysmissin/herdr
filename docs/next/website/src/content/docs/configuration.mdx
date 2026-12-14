@@ -537,6 +537,15 @@ On Linux, whole-file, uncompressed RGBA uploads can use copy-on-write snapshots 
 
 PNG uploads retain full decoding and validation. Herdr does not defer corrupt-image validation to the outer terminal.
 
+If your outer terminal supports SIXEL, you can select experimental SIXEL output in the local client configuration.
+
+```toml
+[terminal]
+image_protocol = "sixel"
+```
+
+Keep `terminal.kitty_graphics` enabled. Pane applications still send Kitty graphics. The client converts visible images to SIXEL. Detach and reattach the client to apply the change. The default is `"kitty"`. For a single launch, `HERDR_SIXEL=1` selects SIXEL and `HERDR_SIXEL=0` selects Kitty. Neither value enables disabled graphics.
+
 To disable Kitty graphics rendering:
 
 ```toml

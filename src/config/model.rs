@@ -249,6 +249,14 @@ pub enum ShellModeConfig {
     NonLogin,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ImageProtocol {
+    #[default]
+    Kitty,
+    Sixel,
+}
+
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct TerminalConfig {
@@ -258,8 +266,10 @@ pub struct TerminalConfig {
     pub shell_mode: ShellModeConfig,
     /// CWD policy for new interactive panes, tabs, and workspaces.
     pub new_cwd: NewTerminalCwdConfig,
-    /// Render Kitty graphics in compatible outer terminals. Default: true.
+    /// Enable Kitty graphics from pane applications. Default: true.
     pub kitty_graphics: Option<bool>,
+    /// Image protocol used by the client for the outer terminal.
+    pub image_protocol: ImageProtocol,
 }
 
 #[derive(Debug, Deserialize)]
@@ -2052,6 +2062,34 @@ kitty_graphics = false
         )
         .unwrap();
         assert!(!config.kitty_graphics_enabled());
+    }
+
+    #[test]
+    fn image_protocol_defaults_to_kitty_and_accepts_sixel() {
+        let config: Config = toml::from_str(
+            r#"[terminal]
+default_shell = "/usr/bin/zsh"
+image_protocol = "sixel"
+"#,
+        )
+        .unwrap();
+        assert!(!Config::default().sixel_output_enabled(None));
+        assert!(config.sixel_output_enabled(None));
+        assert_eq!(config.terminal.default_shell, "/usr/bin/zsh");
+        assert!(toml::from_str::<Config>(r#"terminal.image_protocol = "invalid""#).is_err());
+    }
+
+    #[test]
+    fn image_protocol_override_respects_graphics_opt_out() {
+        let mut config: Config = toml::from_str(r#"terminal.image_protocol = "kitty""#).unwrap();
+        assert!(!config.sixel_output_enabled(None));
+        assert!(config.sixel_output_enabled(Some("1")));
+        config.terminal.image_protocol = ImageProtocol::Sixel;
+        assert!(!config.sixel_output_enabled(Some("0")));
+        assert!(config.sixel_output_enabled(Some("invalid")));
+        config.terminal.kitty_graphics = Some(false);
+        assert!(!config.sixel_output_enabled(None));
+        assert!(!config.sixel_output_enabled(Some("1")));
     }
 
     #[test]

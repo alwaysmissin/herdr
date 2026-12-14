@@ -118,3 +118,19 @@ herdr-server.log
 ```
 
 Set `HERDR_LOG=herdr=debug` for more detail. Include the current log and rotated siblings when reporting a problem. See [Configuration](/docs/configuration/#logs).
+
+## Experimental SIXEL client output (local build)
+
+On a host terminal that can display SIXEL, add `image_protocol = "sixel"` to
+`[terminal]` in the local client's `config.toml` and reattach. To try SIXEL for
+one launch, run `HERDR_SIXEL=1 herdr` in the outer shell.
+Keep `terminal.kitty_graphics` enabled. Applications in the panes must still
+produce Kitty images. The client converts visible images to SIXEL after
+placing them on screen. This does not forward SIXEL emitted inside a pane.
+
+The prototype uses a 256-colour palette, nearest-neighbour scaling and a
+binary transparency threshold. It repaints text when an image moves or is
+removed. A frame can display at most 4,194,304 output pixels and 24 MiB of
+SIXEL data. Large or malformed images may be skipped. To switch back for
+one launch, detach and run `HERDR_SIXEL=0 herdr`. Remove the setting and
+unset the variable to restore the default Kitty output.

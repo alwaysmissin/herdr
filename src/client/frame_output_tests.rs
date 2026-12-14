@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 fn output(format: u32) -> GraphicsOutput {
     GraphicsOutput {
+        tiles: Vec::new(),
         operations: vec![
             GraphicsOperation::Bytes(b"before".to_vec()),
             GraphicsOperation::Upload {

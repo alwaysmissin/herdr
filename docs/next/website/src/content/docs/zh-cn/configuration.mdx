@@ -533,6 +533,15 @@ Herdr 会自动选择符合条件的文件传输方式，无需更改应用或�
 
 PNG 上传仍会进行完整解码和验证。Herdr 不会把损坏图像的验证推迟到外层终端。
 
+如果使用支持 SIXEL 的 Windows Terminal 或其他终端，可以在本地客户端配置中开启实验性的 SIXEL 输出。
+
+```toml
+[terminal]
+image_protocol = "sixel"
+```
+
+请保持 `terminal.kitty_graphics` 开启。窗格内的应用仍发送 Kitty 图形，客户端会把可见图像转换为 SIXEL。修改后断开并重新连接客户端即可生效。默认值为 `"kitty"`。启动时可用 `HERDR_SIXEL=1` 临时选择 SIXEL，或用 `HERDR_SIXEL=0` 临时选择 Kitty。图形功能已禁用时，两者均无效。
+
 要禁用 Kitty graphics 渲染，请设置：
 
 ```toml

@@ -34,6 +34,7 @@ pub(super) struct ClientState {
     /// Stateful semantic-frame encoder used when the server sends FrameData.
     pub(super) blit_encoder: render_ansi::BlitEncoder,
     pub(super) image_files: image_files::FileTransport,
+    pub(super) sixel_scene: Vec<crate::kitty_graphics::sixel::Stamp>,
     pub(super) mouse_capture_active: bool,
     pub(super) endpoint_mouse_capture_requested: bool,
     pub(super) endpoint_sgr_pixels_requested: bool,
@@ -105,6 +106,7 @@ impl ClientState {
         Self {
             blit_encoder: render_ansi::BlitEncoder::new(),
             image_files: image_files::FileTransport::default(),
+            sixel_scene: Vec::new(),
             mouse_capture_active: false,
             endpoint_mouse_capture_requested: false,
             endpoint_sgr_pixels_requested: false,
@@ -314,7 +316,11 @@ impl ClientState {
     }
 
     pub(super) fn present_graphics(&mut self, graphics: &[u8]) {
-        if self.presentation_frozen || graphics.is_empty() || !self.kitty_graphics_enabled {
+        if self.presentation_frozen
+            || graphics.is_empty()
+            || !self.kitty_graphics_enabled
+            || crate::kitty_graphics::sixel::enabled()
+        {
             return;
         }
         let mut stdout = io::stdout();
@@ -328,6 +334,7 @@ impl ClientState {
     ) -> io::Result<bool> {
         if self.presentation_frozen
             || self.repaint_pending
+            || !self.sixel_scene.is_empty()
             || (self.kitty_graphics_enabled && !self.pending_native_cleanup.is_empty())
         {
             crate::render_prof::event("client_surface_patch.fallback.repaint");
@@ -519,7 +526,9 @@ impl ClientState {
         mut graphics: crate::kitty_graphics::GraphicsOutput,
     ) -> io::Result<()> {
         if self.kitty_graphics_enabled {
-            if !self.pending_native_cleanup.is_empty() {
+            if crate::kitty_graphics::sixel::enabled() {
+                graphics.operations.clear();
+            } else if !self.pending_native_cleanup.is_empty() {
                 graphics.operations.insert(
                     0,
                     crate::kitty_graphics::GraphicsOperation::Bytes(
@@ -563,7 +572,7 @@ impl ClientState {
         }
         let frame_output::ComposedFrame {
             frame: mut frame_data,
-            graphics,
+            mut graphics,
         } = frame_data.into();
         // With capture enabled, host OSC 8 can intercept Ctrl-click before plugins.
         // Keep semantic links internally and restore native links when capture is off.
@@ -575,6 +584,19 @@ impl ClientState {
         } else {
             frame_data
         };
+        let next_sixel = if self.kitty_graphics_enabled
+            && (!self.sixel_scene.is_empty() || !graphics.tiles.is_empty())
+        {
+            Some(crate::kitty_graphics::sixel::prepare(
+                &self.sixel_scene,
+                &mut graphics.tiles,
+                self.blit_encoder.previous_frame(),
+                &frame_data,
+                &mut self.repaint_pending,
+            ))
+        } else {
+            None
+        };
         let encoded = if self.draw_host_cursor {
             self.blit_encoder
                 .encode_with_suppressed_visible_cursor(&frame_data, self.repaint_pending)
@@ -585,6 +607,9 @@ impl ClientState {
             tracing::warn!(%error, "failed to present client frame");
             self.repaint_pending = true;
             return false;
+        }
+        if let Some(next) = next_sixel {
+            self.sixel_scene = next;
         }
         self.blit_encoder.commit(frame_data, encoded);
         self.repaint_pending = false;

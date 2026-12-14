@@ -81,6 +81,10 @@ fn direct_graphics_capability(
 
 #[cfg(unix)]
 fn direct_graphics_profile_allowed() -> bool {
+    // The SIXEL encoder needs pixel bytes, never a host-side Kitty file id.
+    if crate::kitty_graphics::sixel::enabled() {
+        return false;
+    }
     let term_program = std::env::var("TERM_PROGRAM").unwrap_or_default();
     let term = std::env::var("TERM").unwrap_or_default();
     direct_graphics_profile_values(

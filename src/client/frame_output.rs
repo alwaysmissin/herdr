@@ -43,6 +43,7 @@ pub(super) fn write_composed_frame(
     let insertion = render_ansi::final_sync_output_end(encoded).unwrap_or(encoded.len());
     writer.write_all(&encoded[..insertion])?;
     writer.write_all(b"\x1b7")?;
+    crate::kitty_graphics::sixel::write_tiles(&mut writer, &graphics.tiles)?;
     for operation in &graphics.operations {
         match operation {
             GraphicsOperation::Bytes(bytes) => {

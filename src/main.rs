@@ -117,8 +117,12 @@ const DEFAULT_CONFIG: &str = r##"# herdr configuration
 # "current" for Herdr's process directory, or a fixed path such as "~/Projects".
 # new_cwd = "follow"
 
-# Render pane images in Kitty graphics-compatible outer terminals.
+# Enable Kitty graphics from pane applications.
 # kitty_graphics = true
+
+# Image protocol for the outer terminal. Use "kitty" or experimental "sixel".
+# Reattach the client after changing this setting.
+# image_protocol = "kitty"
 
 [update]
 # Update channel used by background version checks and `herdr update`.

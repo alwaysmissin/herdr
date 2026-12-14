@@ -533,6 +533,12 @@ impl ClientState {
                 })
             })
             .collect::<Vec<_>>();
+        if super::sixel::enabled() {
+            return GraphicsOutput {
+                tiles: super::sixel::collect(&placements),
+                ..GraphicsOutput::default()
+            };
+        }
         let mut output = GraphicsOutput::from_bytes(bytes);
         self.host.request_placement_replay();
         output.extend(encode_graphics_output(&mut self.host, &placements));

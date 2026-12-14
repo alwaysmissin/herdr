@@ -102,6 +102,15 @@ impl Config {
             .unwrap_or(true)
     }
 
+    pub(crate) fn sixel_output_enabled(&self, env_override: Option<&str>) -> bool {
+        self.kitty_graphics_enabled()
+            && match env_override {
+                Some("1") => true,
+                Some("0") => false,
+                _ => self.terminal.image_protocol == model::ImageProtocol::Sixel,
+            }
+    }
+
     pub fn prefix_keys(&self) -> Vec<(KeyCode, KeyModifiers)> {
         self.validated_keybinds().1
     }

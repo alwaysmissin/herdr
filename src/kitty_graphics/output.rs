@@ -12,6 +12,7 @@ pub(crate) enum GraphicsOperation {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct GraphicsOutput {
     pub(crate) operations: Vec<GraphicsOperation>,
+    pub(crate) tiles: Vec<super::sixel::Tile>,
 }
 
 impl GraphicsOutput {
@@ -28,11 +29,12 @@ impl GraphicsOutput {
     }
 
     pub(crate) fn is_empty(&self) -> bool {
-        self.operations.is_empty()
+        self.operations.is_empty() && self.tiles.is_empty()
     }
 
     pub(crate) fn extend(&mut self, other: Self) {
         self.operations.extend(other.operations);
+        self.tiles.extend(other.tiles);
     }
 
     #[cfg(test)]
