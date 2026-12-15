@@ -6,8 +6,21 @@ impl ClientContextMenuOverlay {
 
         let item = |label, action| ClientContextMenuItem { label, action };
         match &self.target {
-            ClientContextMenuTarget::Agent(_) => {
-                vec![item("Mark as unread", Action::MarkAgentUnread)]
+            ClientContextMenuTarget::Agent {
+                target,
+                active_endpoint,
+            } => {
+                let mut items = Vec::with_capacity(4);
+                if target.can_mark_unread() {
+                    items.push(item("Mark as unread", Action::MarkAgentUnread));
+                }
+                items.push(item("Focus agent", Action::FocusAgent));
+                // Pane commands can only be routed through the active machine.
+                if *active_endpoint {
+                    items.push(item("Rename pane", Action::RenamePane));
+                    items.push(item("Close pane", Action::ClosePane));
+                }
+                items
             }
             ClientContextMenuTarget::Workspace { is_git: false, .. } => {
                 vec![item("Rename", Action::Rename), item("Close", Action::Close)]
@@ -94,11 +107,14 @@ impl ClientShellState {
         x: u16,
         y: u16,
     ) {
-        let Some(target) = self.agent_unread_target(endpoint_id, pane_id) else {
+        let Some(target) = self.agent_action_target(endpoint_id, pane_id) else {
             return;
         };
         self.overlay = Some(ClientShellOverlay::ContextMenu(ClientContextMenuOverlay {
-            target: ClientContextMenuTarget::Agent(target),
+            target: ClientContextMenuTarget::Agent {
+                target,
+                active_endpoint: endpoint_id == &self.active_endpoint_id,
+            },
             x,
             y,
             highlighted: 0,
@@ -213,9 +229,27 @@ impl ClientShellState {
             return;
         };
         match menu.target {
-            ClientContextMenuTarget::Agent(target) => {
-                self.mark_agent_unread(target);
-            }
+            ClientContextMenuTarget::Agent { target, .. } => match action {
+                ClientContextMenuAction::MarkAgentUnread => {
+                    self.mark_agent_unread(target);
+                }
+                ClientContextMenuAction::FocusAgent => {
+                    if self.agent_target_is_current(&target) {
+                        self.focus_or_activate(
+                            target.endpoint_id,
+                            ClientEndpointFocusTarget::Pane(target.pane_id),
+                            outcome,
+                        );
+                    }
+                }
+                ClientContextMenuAction::RenamePane => {
+                    self.open_rename_pane_overlay_for(PaneActionTarget::Agent(target));
+                }
+                ClientContextMenuAction::ClosePane => {
+                    self.request_pane_close(PaneActionTarget::Agent(target), outcome);
+                }
+                _ => {}
+            },
             ClientContextMenuTarget::Workspace {
                 workspace_id,
                 close_group,
@@ -395,18 +429,7 @@ impl ClientShellState {
 
         match action {
             ClientContextMenuAction::RenamePane => {
-                let label = self.snapshot.as_deref().and_then(|snapshot| {
-                    snapshot
-                        .panes
-                        .iter()
-                        .find(|pane| pane.pane_id == pane_id)
-                        .and_then(|pane| pane.label.clone())
-                });
-                self.overlay = Some(ClientShellOverlay::Rename(ClientRenameOverlay {
-                    title: "rename pane",
-                    input: TextEditor::new(label.as_deref().unwrap_or_default(), label.is_none()),
-                    target: ClientRenameTarget::Pane { pane_id },
-                }));
+                self.open_rename_pane_overlay_for(PaneActionTarget::Pane(pane_id));
             }
             ClientContextMenuAction::ClearPaneName => self.push_endpoint_method(
                 Method::PaneRename(PaneRenameParams {
@@ -471,7 +494,9 @@ impl ClientShellState {
                 }),
                 outcome,
             ),
-            ClientContextMenuAction::ClosePane => self.request_pane_close(pane_id, outcome),
+            ClientContextMenuAction::ClosePane => {
+                self.request_pane_close(PaneActionTarget::Pane(pane_id), outcome)
+            }
             _ => {}
         }
     }

@@ -317,9 +317,7 @@ fn modal_paste_inserts_clipboard_text_through_overlay_text_path() {
     state.overlay = Some(ClientShellOverlay::Rename(ClientRenameOverlay {
         title: "rename pane",
         input: TextEditor::new("replace me", true),
-        target: ClientRenameTarget::Pane {
-            pane_id: "pane_1".into(),
-        },
+        target: ClientRenameTarget::Pane(PaneActionTarget::Pane("pane_1".into())),
     }));
     let mut outcome = ClientShellInput::default();
     let key = crate::input::TerminalKey::new(KeyCode::Char('v'), KeyModifiers::CONTROL);

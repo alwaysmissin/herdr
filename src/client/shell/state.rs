@@ -294,6 +294,37 @@ pub(super) enum ClientShellOverlayKind {
 }
 
 #[derive(Debug)]
+pub(super) enum PaneActionTarget {
+    Pane(String),
+    Agent(super::endpoint_agents::AgentActionTarget),
+}
+
+impl PaneActionTarget {
+    pub(super) fn pane_id(&self) -> &str {
+        match self {
+            Self::Pane(id) => id,
+            Self::Agent(target) => &target.pane_id,
+        }
+    }
+
+    pub(super) fn is_current(&self, state: &ClientShellState) -> bool {
+        match self {
+            Self::Pane(_) => true,
+            Self::Agent(target) => {
+                target.endpoint_id == state.active_endpoint_id
+                    && state.agent_target_is_current(target)
+                    && state.snapshot.as_ref().is_some_and(|snapshot| {
+                        snapshot
+                            .panes
+                            .iter()
+                            .any(|pane| pane.pane_id == target.pane_id)
+                    })
+            }
+        }
+    }
+}
+
+#[derive(Debug)]
 pub(super) enum ClientRenameTarget {
     NewWorkspace {
         source_workspace_id: Option<String>,
@@ -312,9 +343,7 @@ pub(super) enum ClientRenameTarget {
         auto_name: bool,
         original_name: String,
     },
-    Pane {
-        pane_id: String,
-    },
+    Pane(PaneActionTarget),
 }
 
 #[derive(Debug)]
@@ -512,6 +541,7 @@ pub(super) struct ClientWorktreeRemoveOverlay {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ClientContextMenuAction {
     MarkAgentUnread,
+    FocusAgent,
     Rename,
     Close,
     NewWorktree,
@@ -531,7 +561,10 @@ pub(super) enum ClientContextMenuAction {
 
 #[derive(Debug)]
 pub(super) enum ClientContextMenuTarget {
-    Agent(super::endpoint_agents::AgentUnreadTarget),
+    Agent {
+        target: super::endpoint_agents::AgentActionTarget,
+        active_endpoint: bool,
+    },
     Workspace {
         workspace_id: String,
         is_git: bool,
@@ -568,7 +601,7 @@ pub(super) struct ClientContextMenuItem {
 
 #[derive(Debug)]
 pub(super) struct ClientTabCloseConfirmation {
-    pub(super) pane_id: Option<String>,
+    pub(super) pane: Option<PaneActionTarget>,
     pub(super) tab_id: String,
     pub(super) workspace: WorkspaceNavigationTarget,
 }

@@ -429,13 +429,26 @@ impl ClientShellState {
     }
 
     pub(super) fn open_rename_pane_overlay(&mut self) {
-        let Some(snapshot) = self.snapshot.as_deref() else {
+        if let Some(pane_id) = self
+            .snapshot
+            .as_ref()
+            .and_then(|s| s.focused_pane_id.clone())
+        {
+            self.open_rename_pane_overlay_for(PaneActionTarget::Pane(pane_id));
+        }
+    }
+
+    pub(super) fn open_rename_pane_overlay_for(&mut self, target: PaneActionTarget) {
+        if !target.is_current(self) {
+            self.receive_endpoint_unavailable("Agent changed. Try renaming the pane again.".into());
             return;
-        };
-        let Some(pane_id) = snapshot.focused_pane_id.as_deref() else {
-            return;
-        };
-        let Some(pane) = snapshot.panes.iter().find(|pane| pane.pane_id == pane_id) else {
+        }
+        let Some(pane) = self.snapshot.as_ref().and_then(|snapshot| {
+            snapshot
+                .panes
+                .iter()
+                .find(|pane| pane.pane_id == target.pane_id())
+        }) else {
             return;
         };
         self.overlay = Some(ClientShellOverlay::Rename(ClientRenameOverlay {
@@ -444,9 +457,7 @@ impl ClientShellState {
                 pane.label.as_deref().unwrap_or_default(),
                 pane.label.is_none(),
             ),
-            target: ClientRenameTarget::Pane {
-                pane_id: pane.pane_id.clone(),
-            },
+            target: ClientRenameTarget::Pane(target),
         }));
     }
 
@@ -987,12 +998,21 @@ impl ClientShellState {
                     label: trimmed.to_owned(),
                 })
             }),
-            ClientRenameTarget::Pane { pane_id } => Some(crate::api::schema::Method::PaneRename(
-                crate::api::schema::PaneRenameParams {
-                    pane_id,
-                    label: Some(trimmed.to_owned()),
-                },
-            )),
+            ClientRenameTarget::Pane(target) => {
+                if target.is_current(self) {
+                    Some(crate::api::schema::Method::PaneRename(
+                        crate::api::schema::PaneRenameParams {
+                            pane_id: target.pane_id().to_owned(),
+                            label: Some(trimmed.to_owned()),
+                        },
+                    ))
+                } else {
+                    self.receive_endpoint_unavailable(
+                        "Agent changed. Try renaming the pane again.".into(),
+                    );
+                    None
+                }
+            }
         };
         if let Some(method) = method {
             self.push_endpoint_method(method, outcome);
@@ -1027,7 +1047,17 @@ impl ClientShellState {
         );
     }
 
-    pub(super) fn request_pane_close(&mut self, pane_id: String, outcome: &mut ClientShellInput) {
+    pub(super) fn request_pane_close(
+        &mut self,
+        pane_target: PaneActionTarget,
+        outcome: &mut ClientShellInput,
+    ) {
+        if !pane_target.is_current(self) {
+            outcome.repaint |= self
+                .receive_endpoint_unavailable("Agent changed. Try closing the pane again.".into());
+            return;
+        }
+        let pane_id = pane_target.pane_id();
         let target = self.snapshot.as_deref().and_then(|snapshot| {
             let pane = snapshot.panes.iter().find(|pane| pane.pane_id == pane_id)?;
             let tab = snapshot
@@ -1048,7 +1078,7 @@ impl ClientShellState {
             if self.open_close_confirmation(workspace_id, Some(tab_id), None) {
                 if let Some(ClientShellOverlay::ConfirmClose(confirm)) = self.overlay.as_mut() {
                     if let Some(target) = confirm.tab_target.as_mut() {
-                        target.pane_id = Some(pane_id);
+                        target.pane = Some(pane_target);
                     }
                 }
                 outcome.repaint = true;
@@ -1056,7 +1086,9 @@ impl ClientShellState {
             }
         }
         self.push_endpoint_method(
-            crate::api::schema::Method::PaneClose(crate::api::schema::PaneTarget { pane_id }),
+            crate::api::schema::Method::PaneClose(crate::api::schema::PaneTarget {
+                pane_id: pane_id.to_owned(),
+            }),
             outcome,
         );
     }
@@ -1097,14 +1129,15 @@ impl ClientShellState {
                             && tab.workspace_id == target.workspace.workspace_id
                     })
                 })
-                || target.pane_id.as_ref().is_some_and(|pane_id| {
-                    !self.snapshot.as_deref().is_some_and(|snapshot| {
-                        snapshot.panes.iter().any(|pane| {
-                            pane.pane_id == *pane_id
-                                && pane.tab_id == target.tab_id
-                                && pane.workspace_id == target.workspace.workspace_id
+                || target.pane.as_ref().is_some_and(|pane_target| {
+                    !pane_target.is_current(self)
+                        || !self.snapshot.as_deref().is_some_and(|snapshot| {
+                            snapshot.panes.iter().any(|pane| {
+                                pane.pane_id == pane_target.pane_id()
+                                    && pane.tab_id == target.tab_id
+                                    && pane.workspace_id == target.workspace.workspace_id
+                            })
                         })
-                    })
                 })
             {
                 self.receive_endpoint_unavailable(
@@ -1112,8 +1145,10 @@ impl ClientShellState {
                 );
                 return;
             }
-            if let Some(pane_id) = target.pane_id {
-                crate::api::schema::Method::PaneClose(crate::api::schema::PaneTarget { pane_id })
+            if let Some(pane) = target.pane {
+                crate::api::schema::Method::PaneClose(crate::api::schema::PaneTarget {
+                    pane_id: pane.pane_id().to_owned(),
+                })
             } else {
                 crate::api::schema::Method::TabClose(crate::api::schema::TabTarget {
                     tab_id: target.tab_id,
@@ -1184,7 +1219,7 @@ impl ClientShellState {
             Some(ClientTabCloseConfirmation {
                 tab_id,
                 workspace,
-                pane_id: None,
+                pane: None,
             })
         } else {
             None

@@ -128,7 +128,7 @@ impl ClientShellState {
                         .as_deref()
                         .and_then(|snapshot| snapshot.focused_pane_id.clone())
                     {
-                        self.request_pane_close(pane_id, outcome);
+                        self.request_pane_close(PaneActionTarget::Pane(pane_id), outcome);
                     }
                     return;
                 }

@@ -1,5 +1,7 @@
 use super::*;
 
+#[path = "agent_menu.rs"]
+mod agent_menu;
 #[path = "agent_unread.rs"]
 mod agent_unread;
 #[path = "workspace_navigation.rs"]

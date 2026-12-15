@@ -252,9 +252,7 @@ fn every_dialog_and_menu_occludes_its_panel_not_the_whole_screen() {
         ClientShellOverlay::Rename(ClientRenameOverlay {
             title: "rename",
             input: "name".into(),
-            target: ClientRenameTarget::Pane {
-                pane_id: "pane_1".into(),
-            },
+            target: ClientRenameTarget::Pane(PaneActionTarget::Pane("pane_1".into())),
         }),
         ClientShellOverlay::ConfirmClose(ClientConfirmCloseOverlay {
             workspace_id: "ws_1".into(),

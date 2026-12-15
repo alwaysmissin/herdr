@@ -87,61 +87,92 @@ pub(super) fn render_expanded(
     );
 }
 
-#[derive(Debug)]
-pub(super) struct AgentUnreadTarget {
-    endpoint_id: ClientEndpointId,
-    pub(super) boot_id: String,
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct AgentActionTarget {
+    pub(super) endpoint_id: ClientEndpointId,
+    generation: Option<u64>,
+    boot_id: String,
     pub(super) pane_id: String,
-    pub(super) agent: Option<String>,
-    pub(super) state_change_seq: u64,
+    agent: Option<String>,
+    state_change_seq: u64,
+    status: crate::api::schema::AgentStatus,
+}
+
+impl AgentActionTarget {
+    pub(super) fn can_mark_unread(&self) -> bool {
+        self.status == crate::api::schema::AgentStatus::Idle
+    }
 }
 
 impl ClientShellState {
-    pub(super) fn agent_unread_target(
+    pub(super) fn agent_action_target(
         &self,
         endpoint_id: &ClientEndpointId,
         pane_id: &str,
-    ) -> Option<AgentUnreadTarget> {
+    ) -> Option<AgentActionTarget> {
         let endpoint = self.endpoints.iter().find(|endpoint| {
             &endpoint.endpoint_id == endpoint_id && endpoint.status == ClientEndpointStatus::Online
         })?;
         let snapshot = endpoint.snapshot.as_deref()?;
-        let agent = snapshot.agents.iter().find(|agent| {
-            agent.pane_id == pane_id && agent.agent_status == crate::api::schema::AgentStatus::Idle
-        })?;
-        Some(AgentUnreadTarget {
-            endpoint_id: endpoint_id.clone(),
-            boot_id: snapshot.boot_id.clone(),
-            pane_id: agent.pane_id.clone(),
-            agent: agent.agent.clone(),
-            state_change_seq: agent.state_change_seq,
-        })
-    }
-
-    pub(super) fn mark_agent_unread(&mut self, target: AgentUnreadTarget) -> bool {
-        let Some(endpoint) = self.endpoints.iter_mut().find(|endpoint| {
-            endpoint.endpoint_id == target.endpoint_id
-                && endpoint.status == ClientEndpointStatus::Online
-        }) else {
-            return false;
-        };
-        let Some(snapshot) = endpoint.snapshot.as_deref_mut() else {
-            return false;
-        };
-        let active = target.endpoint_id == self.active_endpoint_id;
-        // Don't publish a cached snapshot ahead of a pending endpoint activation.
-        if active
+        // The aggregate sidebar can get a newer snapshot before the active surface does.
+        if endpoint_id == &self.active_endpoint_id
             && self.snapshot.as_ref().is_none_or(|shown| {
                 shown.boot_id != snapshot.boot_id
                     || shown.revision != snapshot.revision
                     || self.active_snapshot_generation != endpoint.snapshot_generation
             })
         {
+            return None;
+        }
+        let agent = snapshot
+            .agents
+            .iter()
+            .find(|agent| agent.pane_id == pane_id)?;
+        Some(AgentActionTarget {
+            endpoint_id: endpoint_id.clone(),
+            generation: endpoint.snapshot_generation,
+            boot_id: snapshot.boot_id.clone(),
+            pane_id: agent.pane_id.clone(),
+            agent: agent.agent.clone(),
+            state_change_seq: agent.state_change_seq,
+            status: agent.agent_status,
+        })
+    }
+
+    pub(super) fn agent_unread_target(
+        &self,
+        endpoint_id: &ClientEndpointId,
+        pane_id: &str,
+    ) -> Option<AgentActionTarget> {
+        self.agent_action_target(endpoint_id, pane_id)
+            .filter(AgentActionTarget::can_mark_unread)
+    }
+
+    pub(super) fn agent_target_is_current(&self, target: &AgentActionTarget) -> bool {
+        // A menu or dialog can outlive a task, the agent, or the connection.
+        self.agent_action_target(&target.endpoint_id, &target.pane_id)
+            .as_ref()
+            == Some(target)
+    }
+
+    pub(super) fn mark_agent_unread(&mut self, target: AgentActionTarget) -> bool {
+        if !target.can_mark_unread() || !self.agent_target_is_current(&target) {
             return false;
         }
+        let Some(endpoint) = self
+            .endpoints
+            .iter_mut()
+            .find(|endpoint| endpoint.endpoint_id == target.endpoint_id)
+        else {
+            return false;
+        };
+        let Some(snapshot) = endpoint.snapshot.as_deref_mut() else {
+            return false;
+        };
+        let active = target.endpoint_id == self.active_endpoint_id;
         if !endpoint
             .agent_presentation
-            .mark_unread(snapshot, target, active)
+            .mark_unread(snapshot, target.pane_id, active)
         {
             return false;
         }

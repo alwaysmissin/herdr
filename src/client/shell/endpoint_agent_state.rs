@@ -28,28 +28,20 @@ impl EndpointAgentPresentation {
     pub(super) fn mark_unread(
         &mut self,
         snapshot: &mut ClientShellSnapshot,
-        target: super::endpoint_agents::AgentUnreadTarget,
+        pane_id: String,
         active_endpoint: bool,
     ) -> bool {
         let Some(agent) = snapshot
             .agents
             .iter_mut()
-            .find(|agent| agent.pane_id == target.pane_id)
+            .find(|agent| agent.pane_id == pane_id && agent.agent_status == AgentStatus::Idle)
         else {
             return false;
         };
-        // The menu can outlive a task, the agent, or the server that opened it.
-        if snapshot.boot_id != target.boot_id
-            || agent.agent_status != AgentStatus::Idle
-            || agent.state_change_seq != target.state_change_seq
-            || agent.agent != target.agent
-        {
-            return false;
-        }
         self.manual_unread.insert(
-            target.pane_id,
+            pane_id,
             ManualUnread {
-                agent: target.agent,
+                agent: agent.agent.clone(),
                 state_change_seq: agent.state_change_seq,
                 waiting_for_blur: active_endpoint && agent.focused,
             },
