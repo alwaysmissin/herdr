@@ -10,6 +10,16 @@ impl ClientShellState {
             crate::input::KeybindMatch::Action(crate::input::KeybindAction::Detach) => {
                 outcome.detach = true;
             }
+            crate::input::KeybindMatch::Action(crate::input::KeybindAction::MarkAgentUnread) => {
+                if let Some(target) = self
+                    .snapshot
+                    .as_deref()
+                    .and_then(|snapshot| snapshot.focused_pane_id.as_deref())
+                    .and_then(|pane_id| self.agent_unread_target(&self.active_endpoint_id, pane_id))
+                {
+                    outcome.repaint |= self.mark_agent_unread(target);
+                }
+            }
             crate::input::KeybindMatch::Action(crate::input::KeybindAction::ToggleSidebar) => {
                 self.sidebar_collapsed = !self.sidebar_collapsed;
                 self.sidebar_collapsed_manual = true;

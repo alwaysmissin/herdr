@@ -330,18 +330,19 @@ impl ClientShellState {
                 NotificationValidation::Current
             };
         };
-        let Some(agent) = self
+        let Some(endpoint) = self
             .endpoints
             .iter()
             .find(|endpoint| &endpoint.endpoint_id == endpoint_id)
-            .and_then(|endpoint| endpoint.snapshot.as_deref())
-            .and_then(|snapshot| {
-                snapshot
-                    .agents
-                    .iter()
-                    .find(|agent| agent.pane_id == pane_id)
-            })
         else {
+            return NotificationValidation::AwaitingSnapshot;
+        };
+        let Some(agent) = endpoint.snapshot.as_deref().and_then(|snapshot| {
+            snapshot
+                .agents
+                .iter()
+                .find(|agent| agent.pane_id == pane_id)
+        }) else {
             return NotificationValidation::AwaitingSnapshot;
         };
         match event.kind {
@@ -351,7 +352,8 @@ impl ClientShellState {
                 NotificationValidation::Current
             }
             SemanticNotificationKind::Finished
-                if agent.agent_status == crate::api::schema::AgentStatus::Done =>
+                if agent.agent_status == crate::api::schema::AgentStatus::Done
+                    && !endpoint.agent_presentation.completion_seen(agent) =>
             {
                 NotificationValidation::Current
             }

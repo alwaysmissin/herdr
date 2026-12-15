@@ -87,7 +87,70 @@ pub(super) fn render_expanded(
     );
 }
 
+#[derive(Debug)]
+pub(super) struct AgentUnreadTarget {
+    endpoint_id: ClientEndpointId,
+    pub(super) boot_id: String,
+    pub(super) pane_id: String,
+    pub(super) agent: Option<String>,
+    pub(super) state_change_seq: u64,
+}
+
 impl ClientShellState {
+    pub(super) fn agent_unread_target(
+        &self,
+        endpoint_id: &ClientEndpointId,
+        pane_id: &str,
+    ) -> Option<AgentUnreadTarget> {
+        let endpoint = self.endpoints.iter().find(|endpoint| {
+            &endpoint.endpoint_id == endpoint_id && endpoint.status == ClientEndpointStatus::Online
+        })?;
+        let snapshot = endpoint.snapshot.as_deref()?;
+        let agent = snapshot.agents.iter().find(|agent| {
+            agent.pane_id == pane_id && agent.agent_status == crate::api::schema::AgentStatus::Idle
+        })?;
+        Some(AgentUnreadTarget {
+            endpoint_id: endpoint_id.clone(),
+            boot_id: snapshot.boot_id.clone(),
+            pane_id: agent.pane_id.clone(),
+            agent: agent.agent.clone(),
+            state_change_seq: agent.state_change_seq,
+        })
+    }
+
+    pub(super) fn mark_agent_unread(&mut self, target: AgentUnreadTarget) -> bool {
+        let Some(endpoint) = self.endpoints.iter_mut().find(|endpoint| {
+            endpoint.endpoint_id == target.endpoint_id
+                && endpoint.status == ClientEndpointStatus::Online
+        }) else {
+            return false;
+        };
+        let Some(snapshot) = endpoint.snapshot.as_deref_mut() else {
+            return false;
+        };
+        let active = target.endpoint_id == self.active_endpoint_id;
+        // Don't publish a cached snapshot ahead of a pending endpoint activation.
+        if active
+            && self.snapshot.as_ref().is_none_or(|shown| {
+                shown.boot_id != snapshot.boot_id
+                    || shown.revision != snapshot.revision
+                    || self.active_snapshot_generation != endpoint.snapshot_generation
+            })
+        {
+            return false;
+        }
+        if !endpoint
+            .agent_presentation
+            .mark_unread(snapshot, target, active)
+        {
+            return false;
+        }
+        if active {
+            self.snapshot = endpoint.snapshot.clone();
+        }
+        true
+    }
+
     pub(super) fn reveal_endpoint_agent(
         &mut self,
         endpoint_id: &ClientEndpointId,

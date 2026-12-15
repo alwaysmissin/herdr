@@ -3,11 +3,20 @@ use std::collections::{HashMap, HashSet};
 use crate::api::schema::AgentStatus;
 use crate::protocol::{ClientShellAgent, ClientShellSnapshot, PaneSurfaceFrame};
 
+#[derive(Clone, Debug)]
+struct ManualUnread {
+    agent: Option<String>,
+    state_change_seq: u64,
+    waiting_for_blur: bool,
+}
+
 #[derive(Clone, Debug, Default)]
 pub(super) struct EndpointAgentPresentation {
     boot_id: Option<String>,
     acknowledged: HashMap<String, u64>,
     completed: HashMap<String, u64>,
+    // A reminder is local to this client and never counts as evidence of completed work.
+    manual_unread: HashMap<String, ManualUnread>,
     working: HashSet<String>,
     pending_completions: Option<(
         Option<u64>,
@@ -16,6 +25,46 @@ pub(super) struct EndpointAgentPresentation {
 }
 
 impl EndpointAgentPresentation {
+    pub(super) fn mark_unread(
+        &mut self,
+        snapshot: &mut ClientShellSnapshot,
+        target: super::endpoint_agents::AgentUnreadTarget,
+        active_endpoint: bool,
+    ) -> bool {
+        let Some(agent) = snapshot
+            .agents
+            .iter_mut()
+            .find(|agent| agent.pane_id == target.pane_id)
+        else {
+            return false;
+        };
+        // The menu can outlive a task, the agent, or the server that opened it.
+        if snapshot.boot_id != target.boot_id
+            || agent.agent_status != AgentStatus::Idle
+            || agent.state_change_seq != target.state_change_seq
+            || agent.agent != target.agent
+        {
+            return false;
+        }
+        self.manual_unread.insert(
+            target.pane_id,
+            ManualUnread {
+                agent: target.agent,
+                state_change_seq: agent.state_change_seq,
+                waiting_for_blur: active_endpoint && agent.focused,
+            },
+        );
+        agent.agent_status = AgentStatus::Done;
+        project_aggregate_status(snapshot);
+        true
+    }
+
+    pub(super) fn leave_endpoint(&mut self) {
+        for mark in self.manual_unread.values_mut() {
+            mark.waiting_for_blur = false;
+        }
+    }
+
     pub(super) fn receive_completions(
         &mut self,
         generation: Option<u64>,
@@ -49,6 +98,7 @@ impl EndpointAgentPresentation {
             self.boot_id = Some(snapshot.boot_id.clone());
             self.acknowledged.clear();
             self.completed.clear();
+            self.manual_unread.clear();
             self.working.clear();
             self.acknowledged.extend(
                 snapshot
@@ -66,6 +116,8 @@ impl EndpointAgentPresentation {
             .retain(|pane_id, _| pane_ids.contains(pane_id.as_str()));
         self.completed
             .retain(|pane_id, _| pane_ids.contains(pane_id.as_str()));
+        self.manual_unread
+            .retain(|pane_id, _| pane_ids.contains(pane_id.as_str()));
         self.working
             .retain(|pane_id| pane_ids.contains(pane_id.as_str()));
         let completions = self
@@ -78,6 +130,16 @@ impl EndpointAgentPresentation {
             })
             .map(|(_, projection)| projection.completions);
         for agent in &mut snapshot.agents {
+            if let Some(mark) = self.manual_unread.get_mut(&agent.pane_id) {
+                if mark.state_change_seq != agent.state_change_seq
+                    || mark.agent != agent.agent
+                    || !matches!(agent.agent_status, AgentStatus::Idle | AgentStatus::Done)
+                {
+                    self.manual_unread.remove(&agent.pane_id);
+                } else if !agent.focused {
+                    mark.waiting_for_blur = false;
+                }
+            }
             match agent.agent_status {
                 AgentStatus::Working => {
                     self.working.insert(agent.pane_id.clone());
@@ -138,6 +200,18 @@ impl EndpointAgentPresentation {
             else {
                 continue;
             };
+            // Visible split siblings acknowledge automatic completions, but only
+            // returning focus to a marked agent dismisses a manual reminder.
+            if pane.focused
+                && agent.focused
+                && self
+                    .manual_unread
+                    .get(&pane.pane_id)
+                    .is_some_and(|mark| !mark.waiting_for_blur)
+            {
+                self.manual_unread.remove(&pane.pane_id);
+                changed = true;
+            }
             let acknowledged = self.acknowledged.entry(agent.pane_id.clone()).or_default();
             if *acknowledged < agent.state_change_seq {
                 *acknowledged = agent.state_change_seq;
@@ -153,7 +227,7 @@ impl EndpointAgentPresentation {
         changed
     }
 
-    pub(super) fn seen(&self, agent: &ClientShellAgent) -> bool {
+    pub(super) fn completion_seen(&self, agent: &ClientShellAgent) -> bool {
         self.completed.get(&agent.pane_id).is_none_or(|completion| {
             self.acknowledged
                 .get(&agent.pane_id)
@@ -164,7 +238,7 @@ impl EndpointAgentPresentation {
     fn projected_status(&self, agent: &ClientShellAgent) -> AgentStatus {
         match agent.agent_status {
             AgentStatus::Idle | AgentStatus::Done => {
-                if self.seen(agent) {
+                if self.completion_seen(agent) && !self.manual_unread.contains_key(&agent.pane_id) {
                     AgentStatus::Idle
                 } else {
                     AgentStatus::Done

@@ -1,5 +1,7 @@
 use super::*;
 
+#[path = "agent_unread.rs"]
+mod agent_unread;
 #[path = "workspace_navigation.rs"]
 mod workspace_navigation;
 use crate::client::endpoint::{

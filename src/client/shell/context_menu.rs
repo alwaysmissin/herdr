@@ -6,6 +6,9 @@ impl ClientContextMenuOverlay {
 
         let item = |label, action| ClientContextMenuItem { label, action };
         match &self.target {
+            ClientContextMenuTarget::Agent(_) => {
+                vec![item("Mark as unread", Action::MarkAgentUnread)]
+            }
             ClientContextMenuTarget::Workspace { is_git: false, .. } => {
                 vec![item("Rename", Action::Rename), item("Close", Action::Close)]
             }
@@ -84,6 +87,24 @@ impl ClientContextMenuOverlay {
 }
 
 impl ClientShellState {
+    pub(super) fn open_agent_context_menu(
+        &mut self,
+        endpoint_id: &ClientEndpointId,
+        pane_id: &str,
+        x: u16,
+        y: u16,
+    ) {
+        let Some(target) = self.agent_unread_target(endpoint_id, pane_id) else {
+            return;
+        };
+        self.overlay = Some(ClientShellOverlay::ContextMenu(ClientContextMenuOverlay {
+            target: ClientContextMenuTarget::Agent(target),
+            x,
+            y,
+            highlighted: 0,
+        }));
+    }
+
     pub(super) fn open_workspace_context_menu(&mut self, workspace_id: String, x: u16, y: u16) {
         let Some(snapshot) = self.snapshot.as_deref() else {
             return;
@@ -192,6 +213,9 @@ impl ClientShellState {
             return;
         };
         match menu.target {
+            ClientContextMenuTarget::Agent(target) => {
+                self.mark_agent_unread(target);
+            }
             ClientContextMenuTarget::Workspace {
                 workspace_id,
                 close_group,

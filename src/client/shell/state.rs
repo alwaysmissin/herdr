@@ -511,6 +511,7 @@ pub(super) struct ClientWorktreeRemoveOverlay {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ClientContextMenuAction {
+    MarkAgentUnread,
     Rename,
     Close,
     NewWorktree,
@@ -530,6 +531,7 @@ pub(super) enum ClientContextMenuAction {
 
 #[derive(Debug)]
 pub(super) enum ClientContextMenuTarget {
+    Agent(super::endpoint_agents::AgentUnreadTarget),
     Workspace {
         workspace_id: String,
         is_git: bool,

@@ -636,6 +636,12 @@
           "description": "Focus the next agent shown in the agent panel. Unset by default."
         },
         {
+          "key": "keys.mark_agent_unread",
+          "type": "keybinding",
+          "default": "unset",
+          "description": "Mark the focused idle agent as unread in this client. Unset by default."
+        },
+        {
           "key": "keys.focus_agent",
           "type": "keybinding",
           "default": "unset",

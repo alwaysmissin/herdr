@@ -11,7 +11,6 @@ pub(super) struct CachedEndpointSnapshot<'a> {
     pub(super) status: ClientEndpointStatus,
     pub(super) snapshot: &'a ClientShellSnapshot,
     pub(super) agent_recency: &'a HashMap<String, u64>,
-    pub(super) agent_presentation: &'a super::endpoint_agent_state::EndpointAgentPresentation,
 }
 
 impl CachedEndpointSnapshot<'_> {
@@ -37,7 +36,6 @@ pub(super) fn cached_endpoint_snapshots(
                     status: endpoint.status,
                     snapshot,
                     agent_recency: &endpoint.agent_recency,
-                    agent_presentation: &endpoint.agent_presentation,
                 })
         })
 }
@@ -175,7 +173,6 @@ struct ClientAgentViewEntry<'a> {
     endpoint_index: usize,
     snapshot: &'a ClientShellSnapshot,
     agent: &'a ClientShellAgent,
-    seen: bool,
 }
 
 impl<'a> ClientAgentViewEntry<'a> {
@@ -184,7 +181,6 @@ impl<'a> ClientAgentViewEntry<'a> {
             endpoint_index: row.endpoint.endpoint_index,
             snapshot: row.endpoint.snapshot,
             agent: row.agent,
-            seen: row.endpoint.agent_presentation.seen(row.agent),
         }
     }
 }
@@ -215,7 +211,8 @@ impl crate::agent_view_eval::AgentViewEntry for ClientAgentViewEntry<'_> {
     }
 
     fn seen(&self) -> bool {
-        self.seen
+        // The cached status already includes this client's manual reminders.
+        self.agent.agent_status != crate::api::schema::AgentStatus::Done
     }
 
     fn state_change_seq(&self) -> Option<u64> {

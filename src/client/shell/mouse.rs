@@ -1843,6 +1843,11 @@ impl ClientShellState {
                     outcome.repaint = true;
                     return;
                 }
+                if let Some((endpoint_id, pane_id)) = self.agent_at(point) {
+                    self.open_agent_context_menu(&endpoint_id, &pane_id, mouse.column, mouse.row);
+                    outcome.repaint = true;
+                    return;
+                }
                 let tab_id = self
                     .hits
                     .tabs
@@ -2141,20 +2146,10 @@ impl ClientShellState {
                     self.tab_press = Some(tab_press);
                     return;
                 }
-                if self.handle_endpoint_agent_click(point, outcome) {
-                    return;
-                }
-                let agent_pane_id = self
-                    .hits
-                    .agents
-                    .iter()
-                    .find(|(rect, _)| super::contains(*rect, point))
-                    .map(|(_, pane_id)| pane_id.clone());
-                if let Some(pane_id) = agent_pane_id {
-                    self.push_endpoint_method(
-                        crate::api::schema::Method::PaneFocus(crate::api::schema::PaneTarget {
-                            pane_id,
-                        }),
+                if let Some((endpoint_id, pane_id)) = self.agent_at(point) {
+                    self.focus_or_activate(
+                        endpoint_id,
+                        ClientEndpointFocusTarget::Pane(pane_id),
                         outcome,
                     );
                     return;
